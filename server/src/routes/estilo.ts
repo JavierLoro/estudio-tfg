@@ -7,9 +7,8 @@ import { computeSourceRev } from '../compile.ts';
 import { applyChanges } from '../datos.ts';
 import { validarFuentes } from '../fuentes.ts';
 import { generarPortadas } from '../portadas.ts';
-import { compararEstilo, fuentesActuales, guardarTransaccion, aplicarTransaccion, proposalFolder } from '../styleProposals.ts';
+import { compararEstilo, fuentesActuales, guardarTransaccion, aplicarTransaccion, estadoTransaccion, proposalFolder } from '../styleProposals.ts';
 import { readPrivate } from '../assistantChanges.ts';
-import { rev } from '../fsutil.ts';
 export default async function estiloRoutes(app: FastifyInstance, { ctx }: { ctx: Ctx }) {
   const jobs = new Map<string, AbortController>();
   app.addHook('preClose', async () => { for (const c of jobs.values()) c.abort(); });
@@ -31,10 +30,12 @@ export default async function estiloRoutes(app: FastifyInstance, { ctx }: { ctx:
     const controller = new AbortController(); jobs.set(baseRev, controller);
     try {
       const preview = await compararEstilo(cfg, actual, candidate, cfg.memoriaMain, controller.signal);
-      await guardarTransaccion(cfg, preview.id, baseRev, cambios);
-      const transaction = await readPrivate(path.join(proposalFolder(cfg, preview.id), 'transaction.json'));
-      return { ...preview, baseRev: rev(JSON.stringify(transaction)) };
+      return { ...preview, baseRev: await guardarTransaccion(cfg, preview.id, baseRev, cambios) };
     } finally { jobs.delete(baseRev); }
+  });
+  app.get('/api/memoria/estilo/propuestas/:id', async (req, reply) => {
+    reply.header('cache-control', 'no-store');
+    return estadoTransaccion(ctx, (req.params as { id: string }).id);
   });
   app.get('/api/memoria/estilo/propuestas/:id/:side', async (req, reply) => {
     const { id, side } = req.params as { id: string; side: string };

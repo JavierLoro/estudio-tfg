@@ -7,7 +7,6 @@ import { fontFixture } from '../../test/font-fixture.ts';
 import { inspeccionarFuente, importarFuentes, leerFuentes } from '../src/fuentes.ts';
 import { applyChanges } from '../src/datos.ts';
 import { computeSourceRev } from '../src/compile.ts';
-import { rev } from '../src/fsutil.ts';
 import { muestraEstilo, guardarTransaccion, aplicarTransaccion, proposalFolder } from '../src/styleProposals.ts';
 import { readPrivate, privateJson } from '../src/assistantChanges.ts';
 import { extraerPlantilla } from '../src/plantilla-propia.ts';
@@ -60,9 +59,8 @@ async function transaction() {
   const after=applyChanges(before.toString(),'institucion',{espacioLista:'4pt'});
   await fs.mkdir(proposalFolder(t.cfg,id),{recursive:true});
   await privateJson(path.join(proposalFolder(t.cfg,id),'preview.json'),{ok:true});
-  await guardarTransaccion(t.cfg,id,await computeSourceRev(t.cfg),new Map([[file,after]]));
-  const record=await readPrivate(path.join(proposalFolder(t.cfg,id),'transaction.json'));
-  return {id,file,before,after,baseRev:rev(JSON.stringify(record))};
+  const baseRev = await guardarTransaccion(t.cfg, id, await computeSourceRev(t.cfg), new Map([[file, after]]));
+  return { id, file, before, after, baseRev };
 }
 it('aplica y deshace una propuesta con historial; una revisión vieja o una edición nueva bloquea la escritura', async () => {
   t=await setup();const tr=await transaction();
@@ -72,6 +70,21 @@ it('aplica y deshace una propuesta con historial; una revisión vieja o una edic
   await expect(aplicarTransaccion(t.ctx,tr.id,applied.baseRev,true)).rejects.toMatchObject({statusCode:409});
   await fs.writeFile(path.join(t.cfg.memoriaDir,tr.file),tr.after);await aplicarTransaccion(t.ctx,tr.id,applied.baseRev,true);
   expect(await fs.readFile(path.join(t.cfg.memoriaDir,tr.file))).toEqual(tr.before);
+});
+it('recupera la revisión para deshacer si se pierde la respuesta de aplicación', async () => {
+  t = await setup();
+  const tr = await transaction(), url = '/api/memoria/estilo/propuestas/' + tr.id;
+  const post = (action: string, baseRev: string) => t.app.inject({ method: 'POST', url: url + '/' + action, payload: { baseRev } });
+  expect((await post('apply', tr.baseRev)).statusCode).toBe(200);
+  expect((await post('undo', tr.baseRev)).statusCode).toBe(409);
+  const state = await t.app.inject(url);
+  expect(state.statusCode).toBe(200);
+  expect(state.headers['cache-control']).toBe('no-store');
+  expect(state.json()).toEqual({ id: tr.id, applied: true, undone: false, baseRev: expect.stringMatching(/^[a-f0-9]{16}$/) });
+  expect((await post('undo', state.json().baseRev)).statusCode).toBe(200);
+  expect(await fs.readFile(path.join(t.cfg.memoriaDir, tr.file))).toEqual(tr.before);
+  expect((await t.app.inject(url)).json().undone).toBe(true);
+  expect((await t.app.inject('/api/memoria/estilo/propuestas/' + randomUUID())).statusCode).toBe(404);
 });
 it('bloquea propuestas si cambió cualquier fuente de la memoria', async () => {
   t=await setup(); const tr=await transaction(); await fs.appendFile(path.join(t.cfg.memoriaDir,'datos.tex'),'% cambio\n');
@@ -100,7 +113,9 @@ it('deshace también una aplicación interrumpida registrada antes de escribir',
   t=await setup(); const tr=await transaction(), recordFile=path.join(proposalFolder(t.cfg,tr.id),'transaction.json');
   const record=await readPrivate(recordFile);record.applied=true;await privateJson(recordFile,record);
   // Simula cierre antes de la primera escritura: las fuentes siguen intactas.
-  const result=await aplicarTransaccion(t.ctx,tr.id,rev(JSON.stringify(record)),true);expect(result.undone).toBe(true);
+  const state = (await t.app.inject('/api/memoria/estilo/propuestas/' + tr.id)).json();
+  const result = await aplicarTransaccion(t.ctx, tr.id, state.baseRev, true);
+  expect(result.undone).toBe(true);
   expect(await fs.readFile(path.join(t.cfg.memoriaDir,tr.file))).toEqual(tr.before);
 });
 it('no permite que archivos de fuente huérfanos eludan la cuota y detecta fuentes alteradas', async () => {

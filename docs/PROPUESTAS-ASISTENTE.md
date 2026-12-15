@@ -1,6 +1,6 @@
 # Propuestas del asistente y decisiones de permisos
 
-Recopilación y decisiones del 19-10-2026. **Diseño y seguimiento: estas decisiones no conceden acceso por sí solas.** PA1 (fuentes y operaciones separadas, documentos concretos y retirada de acceso) está implementado localmente; las demás propuestas siguen pendientes. Las casillas de cada cuenta/proyecto son la autorización efectiva. El editor visual LaTeX se ha corregido tras la revisión e integrado localmente en la rama de trabajo. La entrega del editor visual es independiente de las nuevas acciones de IA.
+Las decisiones del 19-10-2026 requieren autorización efectiva en cada cuenta y proyecto. El [PR #82](https://github.com/JavierLoro/estudio-tfg/pull/82) integró PA1, parte de PA2 y el editor visual LaTeX. La edición visual es independiente de los permisos de IA.
 
 ## Decisiones acordadas
 
@@ -23,9 +23,10 @@ Cada capacidad seguirá necesitando una concesión explícita del usuario para l
 | Compilación | Explicar un diagnóstico y proponer una corrección en el fragmento relacionado. | Explicación basada en el error real; compilación y revisión explícitas. |
 | Entre apartados | Buscar notas y recursos relacionados con lo que se está escribiendo, explicando el motivo de cada sugerencia. | Candidatos existentes con enlaces y fragmentos, para abrir, citar o insertar. Corresponde a NF2. |
 
-### Buscar contenido para Biblioteca — siguiente bloque
+<a id="buscar-contenido-para-biblioteca--siguiente-bloque"></a>
+### Buscar contenido para Biblioteca
 
-Solicitud del 20-10-2026; pendiente de implementar después de integrar las mejoras actuales.
+Integrado mediante [#88](https://github.com/JavierLoro/estudio-tfg/pull/88). El [contrato v0.66](CONTRACT.md#búsqueda-asistida-y-bandeja-de-revisión-v066) detalla proveedores, límites y permisos.
 
 - Abrir la búsqueda desde el panel de **Biblioteca**, dentro de **Añadir**, en una pestaña propia.
 - Escribir el tema o la necesidad y lanzar expresamente la consulta al asistente. Conectar la cuenta o abrir la pestaña no inicia búsquedas.
@@ -33,11 +34,11 @@ Solicitud del 20-10-2026; pendiente de implementar después de integrar las mejo
 - **Revisión acordada el 21-10-2026:** al terminar, presentar candidatos en una bandeja separada de los recursos guardados. Cada candidato explica para qué sirve, qué aporta a la necesidad indicada y sus limitaciones, con evidencia de las fuentes consultadas; distinguir esa explicación de una inferencia del asistente. Ofrecer **Guardar**, **Descartar** y **Abrir fuente**, permitiendo dejar candidatos pendientes y retomar la revisión. Guardar incorpora solo el recurso elegido mediante la revisión de datos y duplicados existente; finalizar la búsqueda o cerrar la revisión no añade recursos ni descarga adjuntos. Presentar la utilidad con claridad, sin exagerar ni inventar ventajas.
 - Adaptar la presentación al contenido tanto en Biblioteca como en los candidatos: artículos (autores, año y publicación), webs (dominio y descripción), libros (autoría, editorial y portada disponible), imágenes (miniatura, procedencia y licencia conocida) y documentos (formato y descripción). Conservar acciones comunes y distinguir el tipo de recurso del formato de sus adjuntos; no inventar metadatos ausentes.
 - Permitir seleccionar qué resultados añadir y revisar sus datos con los flujos existentes de Biblioteca. Buscar y añadir son acciones separadas; no se crean fichas ni se descargan adjuntos automáticamente.
-- Evaluar agentes ligeros dentro de la app para repartir búsquedas especializadas cuando mejoren la cobertura. Usar herramientas de búsqueda reales y modelos disponibles para la cuenta, con concurrencia y peticiones limitadas, cancelación y resultados parciales; comparar calidad, latencia y consumo antes de asumir un ahorro de cuota. No supone desplegar agentes de desarrollo.
-- Indicar qué consulta y contexto se envían, usar solo las fuentes autorizadas y respetar los límites de la cuenta. La búsqueda externa necesita concretar herramientas/proveedor y permisos; la conexión actual no ofrece navegación por Internet.
+- Rápida usa un agente web y Ampliada coordina dos especialistas. Queda comparar calidad, latencia y consumo con cuenta real.
+- El descubrimiento con búsqueda web y Crossref recibe los filtros visibles. La valoración posterior puede usar contexto autorizado sin navegación. El chat mantiene sus permisos independientes.
 - Conservar consulta y resultados ante errores recuperables y revisar duplicados antes de incorporar recursos.
 
-Se diferencia de NF2: esta entrada descubre contenido para añadir; NF2 recomienda notas y recursos que ya existen en la biblioteca/vault según el apartado activo. No amplía los permisos ni las herramientas del bloque que se entrega ahora.
+NF2 propone recomendar notas y recursos ya disponibles según el apartado activo. La búsqueda de Biblioteca descubre contenido para añadir.
 
 ### Contexto compartido del TFG — propuesta del 21-10-2026
 
@@ -52,7 +53,7 @@ Se diferencia de NF2: esta entrada descubre contenido para añadir; NF2 recomien
 - La selección parcial también limita el resumen derivado: conservar procedencia por fragmento o regenerar desde las fuentes permitidas, sin reutilizar un resumen global que mezcle documentos excluidos. Las capacidades de consultar, preparar cambios, crear u organizar siguen separadas.
 - Separar el resumen enviado al modelo de las consultas enviadas a proveedores de búsqueda: estos reciben solo términos necesarios, nunca el resumen completo por defecto. El usuario puede buscar sin contexto del proyecto.
 
-Propuesta pendiente de concretar como NF4. Puede acompañar a NF3 con una ficha manual mínima; la actualización asistida y NF2 no son requisitos para poder buscar recursos.
+El [PR #87](https://github.com/JavierLoro/estudio-tfg/pull/87) integró la ficha y la actualización revisable de NF4. El contexto es opcional al buscar recursos.
 
 ### Menú al seleccionar texto
 
@@ -121,8 +122,8 @@ Consultar una fuente puede enviar su contenido a OpenAI. La interfaz debe mostra
 
 Las tres decisiones principales ya están acordadas. PA1 concreta la presentación de lectura/propuestas y la retirada definitiva del acceso de un chat. Mantiene el historial y la recuperación local revisable de cambios aplicados; no puede retirar lo ya enviado a OpenAI. No añade permisos a conversaciones antiguas: quedan disponibles para consultar su historial y deshacer cambios; continuar requiere un chat nuevo, evitando reenviar adjuntos del contexto anterior. Las dos confirmaciones de papelera se implementarán en PA4, respetando la lista/revisiones revisadas.
 
-1. **PA1 — implementado localmente:** catálogo de permisos y comprobaciones, documentos concretos, adjuntos y propuestas separados, retirada durante consultas/aplicaciones y recuperación local. Pendiente de integración por Git.
-2. **PA2 — en implementación local:** menú contextual para texto seleccionado, Notas/Memoria y bloques/conexiones de diagramas, con preparación de consultas sin envío automático. Pendientes: alcance de solo selección, propuestas sobre borradores y explicación de diagnósticos. Todavía se exige acceso al archivo completo para adjuntar una selección.
+1. **PA1 — integrado.** Catálogo de permisos y comprobaciones, documentos concretos, adjuntos y propuestas separados, retirada durante consultas/aplicaciones y recuperación local.
+2. **PA2 — parcial.** Menú contextual para texto seleccionado, Notas/Memoria y bloques/conexiones de diagramas, con preparación de consultas sin envío automático. Pendientes: alcance de solo selección, propuestas sobre borradores y explicación de diagnósticos. Todavía se exige acceso al archivo completo para adjuntar una selección.
 3. **PA3 — pendiente:** propuestas Mermaid y metadatos bibliográficos mediante operaciones validadas.
 4. **PA4 — pendiente:** recomendaciones NF2, creación de contenido y organización con los permisos acordados.
 5. **PA5 — pendiente:** importación/adaptación LaTeX con permiso específico y copia de trabajo.

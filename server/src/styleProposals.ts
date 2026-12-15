@@ -8,7 +8,7 @@ import { atomicWrite, backup, rev, walkFiles } from './fsutil.ts';
 import { resolveSafe } from './paths.ts';
 import { createEngine } from './engine/index.ts';
 import { computeSourceRev, createSourceTar, isValidBuildId, MAX_TAR_BYTES } from './compile.ts';
-import { HttpError } from './errors.ts';
+import { HttpError, notFound } from './errors.ts';
 import { privateJson, readPrivate, UUID } from './assistantChanges.ts';
 import { instanceId } from './settings.ts';
 import { nuevaMemoria } from './nueva-memoria.ts';
@@ -91,13 +91,31 @@ export async function guardarTransaccion(cfg: Config, id: string, sourceRev: str
     const r = await resolveSafe(cfg, 'memoria', rel);
     cambios.push({ path: rel, antes: r.exists ? (await fs.readFile(r.abs)).toString('base64') : null, despues: Buffer.from(next).toString('base64') });
   }
-  await privateJson(path.join(proposalFolder(cfg, id), 'transaction.json'), { project: instanceId(cfg), sourceRev, cambios, applied: false, undone: false });
+  const transaction = { project: instanceId(cfg), sourceRev, cambios, applied: false, undone: false };
+  await privateJson(path.join(proposalFolder(cfg, id), 'transaction.json'), transaction);
+  return rev(JSON.stringify(transaction));
+}
+function estado(id: string, transaction: Transaccion) {
+  return { id, baseRev: rev(JSON.stringify(transaction)), applied: transaction.applied, undone: transaction.undone };
+}
+function conBloqueoEstilo<T>(ctx: Ctx, fn: () => Promise<T>) {
+  return ctx.locks.run('memoria:estilo/institucion.tex', () => ctx.locks.run('memoria:estilo/portadas.tex', fn));
+}
+export async function estadoTransaccion(ctx: Ctx, id: string) {
+  const file = path.join(proposalFolder(ctx.cfg, id), 'transaction.json');
+  return conBloqueoEstilo(ctx, async () => {
+    const transaction: Transaccion = await readPrivate(file).catch(e => {
+      if (e.code === 'ENOENT') throw notFound('Propuesta de estilo no encontrada');
+      throw e;
+    });
+    if (transaction.project !== instanceId(ctx.cfg)) throw new HttpError(409, 'El proyecto ha cambiado');
+    return estado(id, transaction);
+  });
 }
 /** El registro se guarda antes del primer cambio y permite recuperar una escritura interrumpida. */
 export async function aplicarTransaccion(ctx: Ctx, id: string, baseRev: unknown, undo = false) {
   const cfg = { ...ctx.cfg }, file = path.join(proposalFolder(cfg, id), 'transaction.json');
-  const withLocks = <T>(fn: () => Promise<T>) => ctx.locks.run('memoria:estilo/institucion.tex', () => ctx.locks.run('memoria:estilo/portadas.tex', fn));
-  return withLocks(async () => {
+  return conBloqueoEstilo(ctx, async () => {
     const transaction: Transaccion = await readPrivate(file);
     const preview: StyleProposal = await readPrivate(path.join(proposalFolder(cfg, id), 'preview.json'));
     if (baseRev !== rev(JSON.stringify(transaction)) || transaction.project !== instanceId(ctx.cfg)) throw new HttpError(409, 'La propuesta ha cambiado');
@@ -117,6 +135,6 @@ export async function aplicarTransaccion(ctx: Ctx, id: string, baseRev: unknown,
       ctx.bus.change({ root: 'memoria', path: c.path, kind: 'change' });
     }
     if (undo) { transaction.undone = true; await privateJson(file, transaction); }
-    return { id, baseRev: rev(JSON.stringify(transaction)), applied: transaction.applied, undone: transaction.undone };
+    return estado(id, transaction);
   });
 }

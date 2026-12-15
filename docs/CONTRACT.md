@@ -1127,3 +1127,9 @@ La integración conserva las bases de contexto una sola vez por revisión en `pr
 - Las lecturas de una propuesta terminada esperan a que su análisis complete el guardado y libere el trabajo en curso. No se anuncia como preparada mientras sus acciones todavía puedan rechazarse por ese mismo análisis.
 - La misma garantía se aplica a las búsquedas de Biblioteca terminadas o con resultados parciales: su lectura espera al guardado final y a la liberación del trabajo antes de permitir otra búsqueda o un reintento.
 - El asistente inicial de escritorio cierra Ajustes al abrirse y evita que la apertura automática de Ajustes se superponga mientras prepara carpetas, motor y primer PDF. Al cerrar el asistente se puede volver a Ajustes; su opción de motor externo cierra el asistente antes de abrirlos.
+
+## Recuperación de búsquedas, normativa y cambios de estilo (v0.88)
+
+- Al consultar la lista o el detalle de una búsqueda, o la lista de análisis de normativa, la recuperación comprueba de nuevo el estado guardado y la actividad del trabajo bajo el bloqueo del registro. Una lectura tardía conserva el resultado y la revisión de una operación ya terminada. Una interrupción real sigue dejando la búsqueda parcial o la propuesta con un aviso de error.
+- `GET /api/memoria/estilo/propuestas/:id` devuelve `{id,baseRev,applied,undone}` sin caché ni contenido de las fuentes. Espera a que termine cualquier aplicación o deshacer en curso. Un identificador inválido devuelve 400 y una transacción ausente en el proyecto activo devuelve 404.
+- Si se pierde la respuesta de aplicación, el cliente puede consultar esa ruta con el identificador de la comparación. `applied` indica que se registró el inicio de la aplicación, incluso si se interrumpió. Si es verdadero y `undone` es falso, se puede solicitar deshacer con la revisión recuperada. Se mantiene el 409 ante una revisión obsoleta o una edición posterior incompatible.
