@@ -69,12 +69,13 @@ export async function discoveryRoutes(app: FastifyInstance, ctx: Ctx, provider: 
     } catch (e: any) { if (e.code === 'ENOENT') throw new HttpError(404, 'Búsqueda no encontrada'); throw e; }
   };
   const visible = (r: Stored): SearchRun => { const { intents, ...value } = r; return { ...value, rev: hash(r) }; };
-  const mutate = async <T>(id: string, expected: unknown, fn: (r: Stored) => T | Promise<T>, location = file(id)) => ctx.locks.run('discovery:' + location, async () => {
+  const mutate = async (id: string, expected: unknown, fn: (r: Stored) => void | false, location = file(id)) => ctx.locks.run('discovery:' + location, async () => {
     const r: Stored = await readPrivate(location);
     if (expected !== undefined) { check(r); if (expected !== hash(r)) throw new HttpError(409, 'La búsqueda cambió en otro cliente. Conserva el formulario y consulta la versión actual.'); }
-    const result = await fn(r); r.updatedAt = Date.now();
+    if (fn(r) === false) return;
+    r.updatedAt = Date.now();
     await backup(ctx.cfg, 'notes', `.asistente/${r.project}/discovery/${r.id}.json`, await fs.readFile(location));
-    await privateJson(location, r); return result;
+    await privateJson(location, r);
   });
   const revision = (body: any) => { if (body?.project !== context.project()) throw new HttpError(409, 'El proyecto cambió'); if (!/^[a-f0-9]{16}$/.test(body?.baseRev)) throw badRequest('Falta la revisión de la búsqueda'); };
   const cancel = () => { for (const c of jobs.values()) c.abort(); };
@@ -186,12 +187,24 @@ export async function discoveryRoutes(app: FastifyInstance, ctx: Ctx, provider: 
       await privateJson(location, { model: req.body.model }); return preference();
     });
   });
+  const readSearch = async (id: string) => {
+    const r = await read(id);
+    if (r.state !== 'running' || jobs.has(id)) return r;
+    await mutate(id, undefined, current => {
+      // Una lectura anterior al último guardado puede llegar cuando el trabajo ya se liberó.
+      check(current);
+      if (current.state !== 'running' || jobs.has(id)) return false;
+      current.state = 'partial';
+      for (const part of Object.values(current.parts)) {
+        if (part.state === 'running' || part.state === 'pending') Object.assign(part, { state: 'error', error: 'La app se cerró. Reintenta esta parte expresamente.' });
+      }
+    });
+    return read(id);
+  };
   route('GET', '/searches', async () => {
     const names = await fs.readdir(dir()).catch(e => { if (e.code === 'ENOENT') return []; throw e; }); const searches: SearchRun[] = [];
     for (const name of names.filter(n => UUID.test(n.slice(0, -5)) && n.endsWith('.json'))) {
-      let r = await read(name.slice(0, -5));
-      if (r.state === 'running' && !jobs.has(r.id)) { await mutate(r.id, undefined, c => { c.state = 'partial'; for (const p of Object.values(c.parts)) if (p.state === 'running' || p.state === 'pending') Object.assign(p, { state: 'error', error: 'La app se cerró. Reintenta esta parte expresamente.' }); }); r = await read(r.id); }
-      searches.push(visible(r));
+      searches.push(visible(await readSearch(name.slice(0, -5))));
     }
     searches.sort((a, b) => b.createdAt - a.createdAt); const saved = await preference(); return { modelPreference: saved, searches: searches.map(r => ({ id: r.id, filters: r.filters, state: r.state, createdAt: r.createdAt })), preferredModel: saved.model || searches[0]?.model || '' };
   });
@@ -206,7 +219,7 @@ export async function discoveryRoutes(app: FastifyInstance, ctx: Ctx, provider: 
     if (r.provider === 'web') for (const p of r.mode === 'extended' ? ['web-academic', 'web-other'] : ['web-general']) r.parts[p] = { state: 'pending' };
     await guard(r, new AbortController().signal); const location = file(r.id); await privateJson(location, r); launch(r, Object.keys(r.parts), location); return visible(r);
   }));
-  route('GET', '/searches/:id', async req => { const r = await read(req.params.id); if (r.state === 'running' && !jobs.has(r.id)) await mutate(r.id, undefined, c => { c.state = 'partial'; for (const p of Object.values(c.parts)) if (p.state === 'running' || p.state === 'pending') Object.assign(p, { state: 'error', error: 'La app se cerró. Reintenta esta parte expresamente.' }); }); return visible(await read(r.id)); });
+  route('GET', '/searches/:id', async req => visible(await readSearch(req.params.id)));
   route('POST', '/searches/:id/cancel', async req => { const r = await read(req.params.id); jobs.get(r.id)?.abort(); return visible(r); });
   route('POST', '/searches/:id/retry', async req => ctx.locks.run('discovery-start', async () => {
     revision(req.body); const r = await read(req.params.id); if (jobs.size) throw new HttpError(409, 'Espera a que se detenga la búsqueda'); await guard(r, new AbortController().signal);

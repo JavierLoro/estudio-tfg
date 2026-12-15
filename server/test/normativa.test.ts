@@ -69,6 +69,23 @@ it('no publica una propuesta terminada antes de liberar el análisis que la guar
   expect(proposal.state).toBe('prepared');
   expect((await post('/' + sent.id + '/correct', { ...body(proposal), text: 'Corrección ficticia' })).statusCode).toBe(200);
 });
+it.each(['running', 'creating'])('una lectura tardía de %s conserva la propuesta terminada', async state => {
+  await fixture();
+  const sent = (await upload()).json(), final = await finished(sent.id);
+  expect(final.state).toBe('prepared');
+  vi.spyOn(records, 'readPrivate').mockResolvedValueOnce({ ...sent, state });
+  expect((await list()).items[0]).toEqual(final);
+  expect((await list()).items[0]).toEqual(final);
+});
+it('un análisis realmente interrumpido queda marcado para revisión', async () => {
+  await fixture();
+  const write = vi.spyOn(records, 'privateJson');
+  const sent = (await upload()).json();
+  await finished(sent.id);
+  const [file, initial] = write.mock.calls.find(([file]) => path.basename(file) === sent.id + '.json')!;
+  await records.privateJson(file, initial);
+  expect((await list()).items[0]).toMatchObject({ state: 'error', error: expect.stringContaining('se cerró') });
+});
 it('interpreta ajustes documentados sin admitir macros, campos inventados ni fuentes fuera del catálogo', () => {
   const raw = normativaFixture();
   const parsed = interpretarNormativa(raw);

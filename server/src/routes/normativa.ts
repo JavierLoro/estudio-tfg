@@ -50,17 +50,16 @@ export async function normativaRoutes(app: FastifyInstance, ctx: Ctx, provider: 
     }
     catch (e: any) { if (e.code === 'ENOENT') throw new HttpError(404, 'Propuesta de plantilla no encontrada'); throw e; }
   };
-  const change = async <T>(location: string, expected: unknown, fn: (r: Stored) => T | Promise<T>) => ctx.locks.run('template-generation:' + location, async () => {
+  const change = async (location: string, expected: unknown, fn: (r: Stored) => void | false) => ctx.locks.run('template-generation:' + location, async () => {
     const r: Stored = await readPrivate(location);
     if (expected !== undefined) {
       check(r);
       if (typeof expected !== 'string' || expected !== digest(r)) throw new HttpError(409, 'La propuesta cambió; conserva tu corrección y revisa la versión actual');
     }
-    const result = await fn(r);
+    if (fn(r) === false) return;
     r.updatedAt = Date.now();
     await backup(ctx.cfg, 'notes', `.asistente/${r.project}/templates/${r.id}.json`, await fs.readFile(location));
     await privateJson(location, r);
-    return result;
   });
   const identity = (body: any) => {
     if (body?.account !== account() || body.project !== project()) throw new HttpError(409, 'La cuenta o proyecto cambió; revisa la propuesta');
@@ -139,14 +138,20 @@ export async function normativaRoutes(app: FastifyInstance, ctx: Ctx, provider: 
   };
   const route = (method: 'GET' | 'POST' | 'DELETE', url: string, fn: (req: any, reply: any) => Promise<unknown>) =>
     app.route({ method, url: '/api/assistant/template-generations' + url, preHandler: async req => requireAdmin(req, ctx.cfg), handler: fn });
+  const interrupted = (r: Stored) => (r.state === 'running' || r.state === 'creating') && !jobs.has(r.id) && !creating.has(r.id) && !preparing;
   route('GET', '', async () => {
     const owner = account(), p = project(), dir = folder(p, owner);
     const entries = await fs.readdir(dir).catch((e) => { if (e.code === 'ENOENT') return []; throw e; });
     const items: PropuestaNormativa[] = [];
     for (const name of entries.filter(name => /^[a-f0-9-]{36}\.json$/.test(name))) {
       const r = await read(name.slice(0, -5));
-      if (['running', 'creating'].includes(r.state) && !jobs.has(r.id) && !creating.has(r.id) && !preparing) {
-        await change(filename(r.id), undefined, current => { current.state = 'error'; current.error = 'La app se cerró durante la operación. Revisa la propuesta y la carpeta de destino antes de repetirla.'; });
+      if (interrupted(r)) {
+        await change(filename(r.id), undefined, current => {
+          check(current);
+          if (!interrupted(current)) return false;
+          current.state = 'error';
+          current.error = 'La app se cerró durante la operación. Revisa la propuesta y la carpeta de destino antes de repetirla.';
+        });
         items.push(visible(await read(r.id)));
       } else items.push(visible(r));
     }

@@ -53,6 +53,33 @@ it('espera a liberar una búsqueda terminada antes de permitir la siguiente acci
   expect((await reading).state).toBe('idle');
   expect((await done((await start({ provider: 'crossref' })).id)).state).toBe('idle');
 });
+it.each(['lista', 'detalle'])('una lectura tardía de %s no reabre una búsqueda terminada', async vista => {
+  const initial = await start(), final = await done(initial.id);
+  expect(final.state).toBe('idle');
+  // La consulta había leído running antes de que terminara la última escritura.
+  const spy = vi.spyOn(records, 'readPrivate').mockResolvedValueOnce(initial);
+  try {
+    const item = vista === 'lista' ? (await get('/searches')).searches[0] : await get('/searches/' + initial.id);
+    expect(item.state).toBe('idle');
+    expect(await get('/searches/' + initial.id)).toEqual(final);
+  } finally { spy.mockRestore(); }
+});
+it('una búsqueda realmente interrumpida conserva las partes terminadas sin repetir llamadas', async () => {
+  const write = vi.spyOn(records, 'privateJson');
+  try {
+    const final = await done((await start()).id);
+    const [file] = write.mock.calls.find(([file]) => path.basename(file) === final.id + '.json')!;
+    const record = await records.readPrivate(file);
+    record.state = 'running';
+    record.parts.review = { state: 'pending' };
+    await records.privateJson(file, record);
+    const recovered = await get('/searches/' + final.id);
+    expect(recovered.state).toBe('partial');
+    expect(recovered.parts.review.state).toBe('error');
+    expect(recovered.parts.crossref.state).toBe('done');
+    expect(respond).toHaveBeenCalledTimes(final.calls);
+  } finally { write.mockRestore(); }
+});
 it('búsqueda real por herramientas, filtra referencias inventadas, conserva decisiones y no crea recursos', async () => {
   const r = await done((await start()).id); expect(r.state).toBe('idle'); expect(r.candidates).toHaveLength(2); expect(r.candidates.some((c: any) => c.title === 'Inventada')).toBe(false);
   expect(r.candidates.every((c: any) => c.explanation && c.evidence.length)).toBe(true); expect((await t.app.inject('/api/resources')).json().items).toHaveLength(0);
